@@ -1,4 +1,4 @@
-=== VisitorLens – Visitor & Page Analytics ===
+# VisitorLens – Visitor & Page Analytics
 Contributors: microcodes
 Tags: analytics, statistics, visitors, geoip, real-time
 Requires at least: 5.6
@@ -8,7 +8,7 @@ License: GPLv2 or later
 
 Self-hosted, real-time visitor statistics with deep per-page / per-post analytics, GeoIP, referrers, search keywords, events, segmentation, maps and e-mail reports.
 
-== Features ==
+## Features
 * Real-time online users, visitors, visits, pageviews, bounce rate, duration
 * Deep analytics for every page / post: views, uniques, time on page, scroll depth, entries, bounce, exits, sources, keywords, previous/next pages, countries, devices, events
 * Content reports by post type, author, category and tag
