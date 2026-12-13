@@ -231,7 +231,10 @@ class VL_Stats {
 			$args[] = $f['tag'];
 		}
 
-		return array( $w ? implode( ' AND ', $w ) : '1=1', $args );
+		// Lets modules (e.g. Traffic Quality) narrow every session report; unchanged unless a module opts in.
+		$sql = apply_filters( 'vl_sess_where_sql', $w ? implode( ' AND ', $w ) : '1=1', $a );
+
+		return array( $sql, $args );
 	}
 
 	private static function bucket_expr( $col, $group ) {

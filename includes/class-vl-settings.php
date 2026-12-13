@@ -32,10 +32,17 @@ class VL_Settings {
 			'geo_key'          => '',
 			// Data.
 			'retention_days'   => 0,             // 0 = unlimited.
-			// Reports.
-			'report_enabled'   => 0,
-			'report_freq'      => 'weekly',      // daily | weekly | monthly
-			'report_email'     => '',
+			// Security.
+			'sec_enabled'      => 1,             // master switch for the Security module.
+			'sec_log_crawlers' => 1,             // log every crawler request served by WordPress.
+			'sec_log_404'      => 1,             // log 404 responses.
+			'sec_flood'        => 1,             // per-IP request rate monitor (flood / DDoS detection).
+			'sec_flood_limit'  => 120,           // requests per minute from ONE IP that count as a flood.
+			'sec_ddos_ips'     => 30,            // distinct IPs / minute for a distributed spike.
+			'sec_ddos_rpm'     => 300,           // total requests / minute for a distributed spike.
+			'sec_block'        => 0,             // answer 429 to flooding IPs (opt-in).
+			'sec_block_limit'  => 300,           // requests per minute from one IP before 429.
+			'sec_retention'    => 90,            // days to keep the security log (0 = unlimited).
 			// UI.
 			'view_cap'         => 'manage_options',
 			'online_window'    => 5,             // minutes.
@@ -63,7 +70,7 @@ class VL_Settings {
 		$out = array();
 		$in  = is_array( $in ) ? $in : array();
 
-		$bool = array( 'enabled', 'cookieless', 'exclude_bots', 'respect_dnt', 'anonymize_ip', 'track_scroll', 'track_clicks', 'track_downloads', 'track_search', 'geo_enabled', 'report_enabled', 'admin_bar', 'dash_widget', 'leaflet' );
+		$bool = array( 'enabled', 'cookieless', 'exclude_bots', 'respect_dnt', 'anonymize_ip', 'track_scroll', 'track_clicks', 'track_downloads', 'track_search', 'geo_enabled', 'admin_bar', 'dash_widget', 'leaflet' );
 		foreach ( $bool as $k ) {
 			$out[ $k ] = empty( $in[ $k ] ) ? 0 : 1;
 		}
@@ -93,18 +100,16 @@ class VL_Settings {
 		$out['geo_provider'] = ( isset( $in['geo_provider'] ) && in_array( $in['geo_provider'], array( 'ipapi', 'ipwhois', 'ipapicom' ), true ) ) ? $in['geo_provider'] : 'ipapi';
 		$out['geo_key']      = isset( $in['geo_key'] ) ? sanitize_text_field( $in['geo_key'] ) : '';
 
-		$out['report_freq']  = ( isset( $in['report_freq'] ) && in_array( $in['report_freq'], array( 'daily', 'weekly', 'monthly' ), true ) ) ? $in['report_freq'] : 'weekly';
-		$out['report_email'] = isset( $in['report_email'] ) ? sanitize_text_field( $in['report_email'] ) : '';
-		if ( $out['report_email'] ) {
-			$emails = array_filter( array_map( 'sanitize_email', array_map( 'trim', explode( ',', $out['report_email'] ) ) ) );
-			$out['report_email'] = implode( ', ', $emails );
+		foreach ( array( 'sec_enabled', 'sec_log_crawlers', 'sec_log_404', 'sec_flood', 'sec_block' ) as $k ) {
+			$out[ $k ] = empty( $in[ $k ] ) ? 0 : 1;
 		}
+		$out['sec_flood_limit'] = max( 20, min( 100000, (int) ( isset( $in['sec_flood_limit'] ) ? $in['sec_flood_limit'] : $d['sec_flood_limit'] ) ) );
+		$out['sec_ddos_ips']    = max( 5, min( 100000, (int) ( isset( $in['sec_ddos_ips'] ) ? $in['sec_ddos_ips'] : $d['sec_ddos_ips'] ) ) );
+		$out['sec_ddos_rpm']    = max( 30, min( 1000000, (int) ( isset( $in['sec_ddos_rpm'] ) ? $in['sec_ddos_rpm'] : $d['sec_ddos_rpm'] ) ) );
+		$out['sec_block_limit'] = max( $out['sec_flood_limit'], min( 1000000, (int) ( isset( $in['sec_block_limit'] ) ? $in['sec_block_limit'] : $d['sec_block_limit'] ) ) );
+		$out['sec_retention']   = max( 0, (int) ( isset( $in['sec_retention'] ) ? $in['sec_retention'] : $d['sec_retention'] ) );
 
 		$out['view_cap'] = ( isset( $in['view_cap'] ) && in_array( $in['view_cap'], array( 'manage_options', 'edit_pages', 'edit_posts' ), true ) ) ? $in['view_cap'] : 'manage_options';
-
-		// Reschedule the report after settings change.
-		add_action( 'update_option_' . self::OPTION, array( 'VL_Reports', 'reschedule' ), 10, 0 );
-		add_action( 'add_option_' . self::OPTION, array( 'VL_Reports', 'reschedule' ), 10, 0 );
 
 		return $out;
 	}

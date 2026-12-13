@@ -112,6 +112,45 @@
 		box.appendChild(svg);
 	}
 
+	/* ---------- stacked bars ---------- */
+	function stackChart(box, cfg) {
+		var W = box.clientWidth || 600, H = cfg.height || 240;
+		var m = { l: 40, r: 10, t: 10, b: 24 };
+		var labels = cfg.labels || [], series = cfg.series || [];
+		var totals = labels.map(function (_, i) { return series.reduce(function (a, s) { return a + (s.data[i] || 0); }, 0); });
+		var max = nice(Math.max.apply(null, totals.concat([1])));
+		series.forEach(function (s, i) { s.color = s.color || PAL[i % PAL.length]; });
+		var svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+		var iw = W - m.l - m.r, ih = H - m.t - m.b, bw = iw / Math.max(1, labels.length);
+		for (var g = 0; g <= 4; g++) {
+			var gy = m.t + ih - g / 4 * ih;
+			el('line', { x1: m.l, x2: W - m.r, y1: gy, y2: gy, stroke: '#e1e0d9' }, svg);
+			var t = el('text', { x: m.l - 6, y: gy + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#646970' }, svg); t.textContent = num(max / 4 * g);
+		}
+		var step = Math.ceil(labels.length / Math.max(2, Math.floor(iw / 50)));
+		labels.forEach(function (lb, i) {
+			var x = m.l + i * bw + Math.min(2, bw * 0.12), ww = Math.max(2, bw - Math.min(4, bw * 0.24)), base = m.t + ih;
+			series.forEach(function (s) {
+				var v = s.data[i] || 0;
+				if (!v) { return; }
+				var bh = v / max * ih;
+				// 2px surface gap between stacked segments.
+				el('rect', { x: x, y: base - bh, width: ww, height: Math.max(1, bh - 1), fill: s.color, rx: bh > 6 ? 2 : 0 }, svg);
+				base -= bh;
+			});
+			var r = el('rect', { x: m.l + i * bw, y: m.t, width: bw, height: ih, fill: 'transparent' }, svg);
+			r.addEventListener('mousemove', function (e) {
+				var html = '<b>' + esc(lb) + '</b>';
+				series.forEach(function (s) { html += '<div><i style="background:' + s.color + '"></i>' + esc(s.name) + ': <b>' + num(s.data[i] || 0) + '</b></div>'; });
+				showTip(html, e.clientX, e.clientY);
+			});
+			r.addEventListener('mouseleave', hideTip);
+			if (i % step === 0) { var tx = el('text', { x: m.l + i * bw + bw / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: '#646970' }, svg); tx.textContent = cfg.short ? cfg.short[i] : lb; }
+		});
+		box.appendChild(svg);
+		legend(box, series);
+	}
+
 	/* ---------- donut ---------- */
 	function donut(box, cfg) {
 		var items = (cfg.items || []).filter(function (i) { return i.value > 0; });
@@ -152,6 +191,7 @@
 			if (cfg.type === 'line') { lineChart(box, cfg); }
 			else if (cfg.type === 'bar') { barChart(box, cfg); }
 			else if (cfg.type === 'donut') { donut(box, cfg); }
+			else if (cfg.type === 'stack') { stackChart(box, cfg); }
 		});
 	}
 
@@ -241,6 +281,13 @@
 		}
 		Array.prototype.forEach.call(d.querySelectorAll('[data-vl-confirm]'), function (n) {
 			n.addEventListener('click', function (e) { if (!w.confirm(n.getAttribute('data-vl-confirm'))) { e.preventDefault(); } });
+		});
+		Array.prototype.forEach.call(d.querySelectorAll('.vl-all,.vl-none'), function (a) {
+			a.addEventListener('click', function (e) {
+				e.preventDefault();
+				var on = a.className.indexOf('vl-all') > -1;
+				Array.prototype.forEach.call(d.querySelectorAll('.vl-checks input'), function (c) { c.checked = on; });
+			});
 		});
 		var seg = d.getElementById('vl-segment-load');
 		if (seg) { seg.addEventListener('change', function () { if (seg.value) { w.location = seg.value; } }); }

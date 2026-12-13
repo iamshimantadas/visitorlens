@@ -9,15 +9,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 class VL_Admin {
 
 	/** @var array */
-	private static $r = array();
+	public static $r = array();
 	/** @var array */
-	private static $f = array();
+	public static $f = array();
 
 	public static function init() {
+		VL_Admin_Security::init();
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_init', array( __CLASS__, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
-		foreach ( array( 'save_segment', 'delete_segment', 'export_csv', 'save_tag', 'delete_tag', 'send_test', 'purge' ) as $a ) {
+		foreach ( array( 'save_segment', 'delete_segment', 'export_csv', 'save_tag', 'delete_tag', 'purge' ) as $a ) {
 			add_action( 'admin_post_vl_' . $a, array( __CLASS__, 'handle_' . $a ) );
 		}
 		add_filter( 'plugin_action_links_' . plugin_basename( VL_FILE ), function ( $l ) {
@@ -37,20 +38,27 @@ class VL_Admin {
 	public static function menu() {
 		$cap = VL_Extras::cap();
 		add_menu_page( 'VisitorLens', 'VisitorLens', $cap, 'visitorlens', array( __CLASS__, 'page_overview' ), 'dashicons-chart-area', 58 );
-		$subs = array(
-			'visitorlens' => array( __( 'Overview', 'visitorlens' ), 'page_overview' ),
-			'vl-realtime' => array( __( 'Real-time', 'visitorlens' ), 'page_realtime' ),
-			'vl-pages'    => array( __( 'Pages & Posts', 'visitorlens' ), 'page_pages' ),
-			'vl-sources'  => array( __( 'Traffic Sources', 'visitorlens' ), 'page_sources' ),
-			'vl-audience' => array( __( 'Audience', 'visitorlens' ), 'page_audience' ),
-			'vl-visitors' => array( __( 'Visitors Log', 'visitorlens' ), 'page_visitors' ),
-			'vl-events'   => array( __( 'Events & Downloads', 'visitorlens' ), 'page_events' ),
-			'vl-map'      => array( __( 'Visitor Map', 'visitorlens' ), 'page_map' ),
-		);
-		foreach ( $subs as $slug => $s ) {
-			add_submenu_page( 'visitorlens', $s[0] . ' – VisitorLens', $s[0], $cap, $slug, array( __CLASS__, $s[1] ) );
+		foreach ( self::nav_items() as $slug => $n ) {
+			add_submenu_page( 'visitorlens', $n[0] . ' – VisitorLens', $n[0], $cap, $slug, $n[2] );
 		}
 		add_submenu_page( 'visitorlens', __( 'Settings', 'visitorlens' ) . ' – VisitorLens', __( 'Settings', 'visitorlens' ), 'manage_options', 'vl-settings', array( __CLASS__, 'page_settings' ) );
+	}
+
+	/** slug => [label, dashicon, callback] */
+	public static function nav_items() {
+		$items = array(
+			'visitorlens' => array( __( 'Overview', 'visitorlens' ), 'chart-area', array( __CLASS__, 'page_overview' ) ),
+			'vl-realtime' => array( __( 'Real-time', 'visitorlens' ), 'clock', array( __CLASS__, 'page_realtime' ) ),
+			'vl-pages'    => array( __( 'Pages & Posts', 'visitorlens' ), 'admin-page', array( __CLASS__, 'page_pages' ) ),
+			'vl-sources'  => array( __( 'Traffic Sources', 'visitorlens' ), 'randomize', array( __CLASS__, 'page_sources' ) ),
+			'vl-audience' => array( __( 'Audience', 'visitorlens' ), 'groups', array( __CLASS__, 'page_audience' ) ),
+			'vl-visitors' => array( __( 'Visitors Log', 'visitorlens' ), 'list-view', array( __CLASS__, 'page_visitors' ) ),
+			'vl-events'   => array( __( 'Events', 'visitorlens' ), 'download', array( __CLASS__, 'page_events' ) ),
+			'vl-map'      => array( __( 'Map', 'visitorlens' ), 'location-alt', array( __CLASS__, 'page_map' ) ),
+			'vl-security' => array( __( 'Security', 'visitorlens' ), 'shield', array( 'VL_Admin_Security', 'page' ) ),
+			'vl-export'   => array( __( 'Export', 'visitorlens' ), 'media-spreadsheet', array( 'VL_Admin_Security', 'page_export' ) ),
+		);
+		return apply_filters( 'vl_nav_items', $items );
 	}
 
 	public static function assets( $hook ) {
@@ -92,17 +100,17 @@ class VL_Admin {
 	/* Context, URLs                                                       */
 	/* ------------------------------------------------------------------ */
 
-	private static function guard( $cap = null ) {
+	public static function guard( $cap = null ) {
 		if ( ! current_user_can( $cap ? $cap : VL_Extras::cap() ) ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'visitorlens' ) );
 		}
 	}
 
-	private static function req( $key, $default = '' ) {
+	public static function req( $key, $default = '' ) {
 		return isset( $_GET[ $key ] ) && is_scalar( $_GET[ $key ] ) ? sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) : $default; // phpcs:ignore
 	}
 
-	private static function ctx() {
+	public static function ctx() {
 		$key = self::req( 'vl_range', '7d' );
 		if ( ! in_array( $key, array( 'today', 'yesterday', '7d', '30d', '90d', 'month', 'lastmonth', 'year', 'all', 'custom' ), true ) ) {
 			$key = '7d';
@@ -122,12 +130,12 @@ class VL_Admin {
 		self::$f = VL_Stats::clean_filters( $f );
 	}
 
-	private static function segments() {
+	public static function segments() {
 		$s = get_user_meta( get_current_user_id(), 'vl_segments', true );
 		return is_array( $s ) ? $s : array();
 	}
 
-	private static function url( $page, $extra = array(), $filters = null ) {
+	public static function url( $page, $extra = array(), $filters = null ) {
 		$a = array( 'page' => $page );
 		if ( '7d' !== self::$r['key'] ) {
 			$a['vl_range'] = self::$r['key'];
@@ -150,11 +158,11 @@ class VL_Admin {
 		return add_query_arg( $a, admin_url( 'admin.php' ) );
 	}
 
-	private static function drill( $page, $key, $val, $extra = array() ) {
+	public static function drill( $page, $key, $val, $extra = array() ) {
 		return self::url( $page, $extra, array_merge( self::$f, array( $key => $val ) ) );
 	}
 
-	private static function type_label( $t ) {
+	public static function type_label( $t ) {
 		$m = array(
 			'direct'   => __( 'Direct', 'visitorlens' ),
 			'search'   => __( 'Search engines', 'visitorlens' ),
@@ -169,22 +177,32 @@ class VL_Admin {
 	/* UI building blocks                                                  */
 	/* ------------------------------------------------------------------ */
 
-	private static function head( $title, $keep = array(), $filters = true ) {
+	/**
+	 * Page header: hero, navigation, notices and (optionally) the range / filter bar.
+	 *
+	 * @param string      $title   Screen title.
+	 * @param string[]    $keep    Extra query args to keep in the filter form.
+	 * @param bool|string $filters true = range + segmentation, 'range' = date range only, false = none.
+	 */
+	public static function head( $title, $keep = array(), $filters = true ) {
 		self::guard();
 		self::ctx();
 		$page = self::req( 'page' );
-		echo '<div class="wrap vl-wrap"><h1>' . esc_html( $title ) . '</h1>';
+		echo '<div class="wrap vl-wrap"><h1 class="screen-reader-text">' . esc_html( $title ) . '</h1>';
+		echo '<div class="vl-hero"><div class="vl-brand"><span class="vl-logo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/><path d="M8 12l2-2 2 2 2-3"/></svg></span><div><b>VisitorLens</b><small>' . esc_html( $title ) . '</small></div></div>';
+		echo '<span class="vl-ver">v' . esc_html( VL_VERSION ) . '</span></div>';
 
-		$notice = self::req( 'vl_notice' );
-		if ( 'saved' === $notice || 'sent' === $notice || 'purged' === $notice || 'fail' === $notice ) {
-			$msgs = array(
-				'saved'  => __( 'Saved.', 'visitorlens' ),
-				'sent'   => __( 'Test report sent.', 'visitorlens' ),
-				'purged' => __( 'All statistics were deleted.', 'visitorlens' ),
-				'fail'   => __( 'The e-mail could not be sent. Check your site’s mail configuration.', 'visitorlens' ),
-			);
-			printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', 'fail' === $notice ? 'error' : 'success', esc_html( $msgs[ $notice ] ) );
+		echo '<nav class="vl-nav" aria-label="VisitorLens">';
+		foreach ( self::nav_items() as $slug => $n ) {
+			$url = in_array( $slug, array( 'vl-security', 'vl-export' ), true ) ? self::url( $slug, array(), array() ) : self::url( $slug );
+			printf( '<a class="%s" href="%s"><span class="dashicons dashicons-%s"></span><em>%s</em></a>', $slug === $page ? 'on' : '', esc_url( $url ), esc_attr( $n[1] ), esc_html( $n[0] ) );
 		}
+		if ( current_user_can( 'manage_options' ) ) {
+			printf( '<a class="%s" href="%s"><span class="dashicons dashicons-admin-generic"></span><em>%s</em></a>', 'vl-settings' === $page ? 'on' : '', esc_url( admin_url( 'admin.php?page=vl-settings' ) ), esc_html__( 'Settings', 'visitorlens' ) );
+		}
+		echo '</nav>';
+
+		self::notices();
 
 		if ( ! $filters ) {
 			return;
@@ -202,17 +220,22 @@ class VL_Admin {
 				echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '">';
 			}
 		}
-		echo '<select id="vl-range" name="vl_range">';
+		echo '<div class="vl-bar-range"><span class="dashicons dashicons-calendar-alt"></span><select id="vl-range" name="vl_range">';
 		foreach ( $presets as $k => $l ) {
 			printf( '<option value="%s"%s>%s</option>', esc_attr( $k ), selected( self::$r['key'], $k, false ), esc_html( $l ) );
 		}
-		echo '</select><span id="vl-custom"><input type="date" name="vl_from" value="' . esc_attr( substr( self::$r['from'], 0, 10 ) ) . '"> → <input type="date" name="vl_to" value="' . esc_attr( substr( self::$r['to'], 0, 10 ) ) . '"></span>';
-		echo '<button class="button button-primary">' . esc_html__( 'Apply', 'visitorlens' ) . '</button>';
-		echo '<span style="color:#646970">' . esc_html( substr( self::$r['from'], 0, 10 ) . ' → ' . substr( self::$r['to'], 0, 10 ) ) . '</span>';
+		echo '</select><span id="vl-custom"><input type="date" name="vl_from" value="' . esc_attr( substr( self::$r['from'], 0, 10 ) ) . '"><i>→</i><input type="date" name="vl_to" value="' . esc_attr( substr( self::$r['to'], 0, 10 ) ) . '"></span>';
+		echo '<button class="button button-primary">' . esc_html__( 'Apply', 'visitorlens' ) . '</button></div>';
+		echo '<span class="vl-range-label">' . esc_html( substr( self::$r['from'], 0, 10 ) . ' → ' . substr( self::$r['to'], 0, 10 ) ) . '</span>';
+
+		if ( 'range' === $filters ) {
+			echo '</form>';
+			return;
+		}
 
 		$labels = VL_Stats::filter_labels();
 		$n      = count( array_diff_key( self::$f, array( 'bots' => 1 ) ) );
-		echo '<details class="vl-filters"' . ( $n ? ' open' : '' ) . '><summary>' . esc_html( sprintf( /* translators: %d active filters */ __( 'Segmentation filters (%d active)', 'visitorlens' ), $n ) ) . '</summary><div class="vl-filter-grid">';
+		echo '<details class="vl-filters"' . ( $n ? ' open' : '' ) . '><summary><span class="dashicons dashicons-filter"></span>' . esc_html( sprintf( /* translators: %d active filters */ __( 'Segmentation filters (%d active)', 'visitorlens' ), $n ) ) . '</summary><div class="vl-filter-grid">';
 		$selects = array(
 			'bounced'       => array( '' => __( 'Any', 'visitorlens' ), '1' => __( 'Bounced only', 'visitorlens' ), '0' => __( 'Not bounced', 'visitorlens' ) ),
 			'visitor_type'  => array( '' => __( 'Any', 'visitorlens' ), 'new' => __( 'New visitors', 'visitorlens' ), 'returning' => __( 'Returning visitors', 'visitorlens' ) ),
@@ -233,31 +256,33 @@ class VL_Admin {
 			}
 			echo '</div>';
 		}
-		echo '</div><label><input type="checkbox" name="vlf[bots]" value="1"' . checked( ! empty( self::$f['bots'] ), true, false ) . '> ' . esc_html__( 'Include bots', 'visitorlens' ) . '</label> &nbsp; ';
-		echo '<button class="button">' . esc_html__( 'Apply filters', 'visitorlens' ) . '</button> <a class="button-link" href="' . esc_url( self::url( $page, array(), array() ) ) . '">' . esc_html__( 'Reset filters', 'visitorlens' ) . '</a></details></form>';
+		echo '</div><div class="vl-filter-foot"><label><input type="checkbox" name="vlf[bots]" value="1"' . checked( ! empty( self::$f['bots'] ), true, false ) . '> ' . esc_html__( 'Include bots', 'visitorlens' ) . '</label>';
+		echo '<button class="button">' . esc_html__( 'Apply filters', 'visitorlens' ) . '</button> <a class="button-link" href="' . esc_url( self::url( $page, array(), array() ) ) . '">' . esc_html__( 'Reset filters', 'visitorlens' ) . '</a></div></details></form>';
 
 		// Saved segments.
-		echo '<div class="vl-bar" style="margin-top:-6px">';
 		$segs = self::segments();
-		if ( $segs ) {
-			echo '<select id="vl-segment-load"><option value="">' . esc_html__( 'Load saved segment…', 'visitorlens' ) . '</option>';
-			foreach ( $segs as $id => $s ) {
-				printf( '<option value="%s">%s</option>', esc_url( self::url( $page, array( 'vl_segment' => $id ), array() ) ), esc_html( $s['name'] ) );
+		if ( $segs || self::$f ) {
+			echo '<div class="vl-bar vl-bar-seg">';
+			if ( $segs ) {
+				echo '<select id="vl-segment-load"><option value="">' . esc_html__( 'Load saved segment…', 'visitorlens' ) . '</option>';
+				foreach ( $segs as $id => $s ) {
+					printf( '<option value="%s">%s</option>', esc_url( self::url( $page, array( 'vl_segment' => $id ), array() ) ), esc_html( $s['name'] ) );
+				}
+				echo '</select>';
+				$active = self::req( 'vl_segment' );
+				if ( $active && isset( $segs[ $active ] ) ) {
+					$del = wp_nonce_url( admin_url( 'admin-post.php?action=vl_delete_segment&id=' . rawurlencode( $active ) . '&back=' . rawurlencode( $page ) ), 'vl_del_seg' );
+					echo '<a class="button-link-delete" href="' . esc_url( $del ) . '" data-vl-confirm="' . esc_attr__( 'Delete this segment?', 'visitorlens' ) . '">' . esc_html( sprintf( /* translators: segment name */ __( 'Delete “%s”', 'visitorlens' ), $segs[ $active ]['name'] ) ) . '</a>';
+				}
 			}
-			echo '</select>';
-			$active = self::req( 'vl_segment' );
-			if ( $active && isset( $segs[ $active ] ) ) {
-				$del = wp_nonce_url( admin_url( 'admin-post.php?action=vl_delete_segment&id=' . rawurlencode( $active ) . '&back=' . rawurlencode( $page ) ), 'vl_del_seg' );
-				echo '<a class="button-link-delete" href="' . esc_url( $del ) . '" data-vl-confirm="' . esc_attr__( 'Delete this segment?', 'visitorlens' ) . '">' . esc_html( sprintf( /* translators: segment name */ __( 'Delete “%s”', 'visitorlens' ), $segs[ $active ]['name'] ) ) . '</a>';
+			if ( self::$f ) {
+				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="vl-segments">';
+				wp_nonce_field( 'vl_save_seg' );
+				echo '<input type="hidden" name="action" value="vl_save_segment"><input type="hidden" name="back" value="' . esc_attr( $page ) . '"><input type="hidden" name="filters" value="' . esc_attr( wp_json_encode( self::$f ) ) . '">';
+				echo '<input type="text" name="name" placeholder="' . esc_attr__( 'Segment name', 'visitorlens' ) . '" required> <button class="button">' . esc_html__( 'Save filters as segment', 'visitorlens' ) . '</button></form>';
 			}
+			echo '</div>';
 		}
-		if ( self::$f ) {
-			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="vl-segments">';
-			wp_nonce_field( 'vl_save_seg' );
-			echo '<input type="hidden" name="action" value="vl_save_segment"><input type="hidden" name="back" value="' . esc_attr( $page ) . '"><input type="hidden" name="filters" value="' . esc_attr( wp_json_encode( self::$f ) ) . '">';
-			echo '<input type="text" name="name" placeholder="' . esc_attr__( 'Segment name', 'visitorlens' ) . '" required> <button class="button">' . esc_html__( 'Save current filters as segment', 'visitorlens' ) . '</button></form>';
-		}
-		echo '</div>';
 
 		if ( self::$f ) {
 			echo '<div class="vl-chips">';
@@ -271,20 +296,33 @@ class VL_Admin {
 		}
 	}
 
-	private static function foot() {
-		echo '<p style="color:#8c8f94;margin-top:24px">VisitorLens ' . esc_html( VL_VERSION ) . '</p></div>';
+	public static function notices() {
+		$notice = self::req( 'vl_notice' );
+		$msgs   = array(
+			'saved'    => array( 'success', __( 'Saved.', 'visitorlens' ) ),
+			'purged'   => array( 'success', __( 'All statistics were deleted.', 'visitorlens' ) ),
+			'verified' => array( 'success', __( 'Crawler IP verification finished.', 'visitorlens' ) ),
+			'noip'     => array( 'error', __( 'That IP address is not in the crawler list.', 'visitorlens' ) ),
+		);
+		if ( isset( $msgs[ $notice ] ) ) {
+			printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr( $msgs[ $notice ][0] ), esc_html( $msgs[ $notice ][1] ) );
+		}
 	}
 
-	private static function panel( $title, $inner, $class = '', $right = '' ) {
+	public static function foot() {
+		echo '<p class="vl-foot">VisitorLens ' . esc_html( VL_VERSION ) . '</p></div>';
+	}
+
+	public static function panel( $title, $inner, $class = '', $right = '' ) {
 		echo '<div class="vl-panel ' . esc_attr( $class ) . '"><h3><span>' . esc_html( $title ) . '</span>' . ( $right ? '<small>' . $right . '</small>' : '' ) . '</h3>' . $inner . '</div>'; // phpcs:ignore -- $inner is pre-escaped.
 	}
 
-	private static function chart( $cfg ) {
+	public static function chart( $cfg ) {
 		return '<div class="vl-chart" data-vl="' . esc_attr( wp_json_encode( $cfg ) ) . '"></div>';
 	}
 
-	private static function kpi( $label, $value, $sub = '' ) {
-		return '<div class="vl-kpi"><span>' . esc_html( $label ) . '</span><b>' . esc_html( $value ) . '</b>' . ( $sub ? '<small>' . esc_html( $sub ) . '</small>' : '' ) . '</div>';
+	public static function kpi( $label, $value, $sub = '', $tone = '' ) {
+		return '<div class="vl-kpi' . ( $tone ? ' t-' . esc_attr( $tone ) : '' ) . '"><span>' . esc_html( $label ) . '</span><b>' . esc_html( $value ) . '</b>' . ( $sub ? '<small>' . esc_html( $sub ) . '</small>' : '' ) . '</div>';
 	}
 
 	/**
@@ -292,11 +330,11 @@ class VL_Admin {
 	 * @param array[]  $rows   Rows of pre-escaped HTML cells.
 	 * @param int[]    $nums   Column indexes that are numeric (right aligned).
 	 */
-	private static function table( $heads, $rows, $nums = array() ) {
+	public static function table( $heads, $rows, $nums = array() ) {
 		if ( ! $rows ) {
 			return '<p class="vl-empty">' . esc_html__( 'No data for this period.', 'visitorlens' ) . '</p>';
 		}
-		$h = '<table class="vl-table"><thead><tr>';
+		$h = '<div class="vl-tablewrap"><table class="vl-table"><thead><tr>';
 		foreach ( $heads as $i => $t ) {
 			$h .= '<th' . ( in_array( $i, $nums, true ) ? ' class="n"' : '' ) . '>' . esc_html( $t ) . '</th>';
 		}
@@ -308,7 +346,7 @@ class VL_Admin {
 			}
 			$h .= '</tr>';
 		}
-		return $h . '</tbody></table>';
+		return $h . '</tbody></table></div>';
 	}
 
 	/**
@@ -318,7 +356,7 @@ class VL_Admin {
 	 * @param string $head  First column header.
 	 * @param array  $o     filter (key), value_key, page, flag, total, visitors (bool).
 	 */
-	private static function ranked( $rows, $head, $o = array() ) {
+	public static function ranked( $rows, $head, $o = array() ) {
 		$o     = array_merge( array( 'filter' => '', 'value_key' => 'label', 'page' => self::req( 'page' ), 'flag' => false, 'total' => 0, 'visitors' => true, 'labelfn' => null ), $o );
 		$total = $o['total'] ? $o['total'] : array_sum( array_map( 'intval', array_column( $rows, 'visits' ) ) );
 		$out   = array();
@@ -346,7 +384,7 @@ class VL_Admin {
 		return self::table( $heads, $out, $nums );
 	}
 
-	private static function donut_from( $rows, $labelfn = null ) {
+	public static function donut_from( $rows, $labelfn = null ) {
 		$items = array();
 		foreach ( $rows as $r ) {
 			$items[] = array( 'label' => $labelfn ? call_user_func( $labelfn, $r['label'] ) : $r['label'], 'value' => (int) $r['visits'] );
@@ -354,7 +392,7 @@ class VL_Admin {
 		return self::chart( array( 'type' => 'donut', 'items' => $items ) );
 	}
 
-	private static function pager( $page, $total, $per, $cur, $extra = array() ) {
+	public static function pager( $page, $total, $per, $cur, $extra = array() ) {
 		$pages = (int) ceil( $total / $per );
 		if ( $pages < 2 ) {
 			return '';
@@ -374,12 +412,12 @@ class VL_Admin {
 		return $h . '</div>';
 	}
 
-	private static function page_link( $path, $title = '', $extra_small = '' ) {
+	public static function page_link( $path, $title = '', $extra_small = '' ) {
 		$name = $title ? $title : $path;
 		return '<a href="' . esc_url( self::url( 'vl-pages', array( 'vl_path' => $path ) ) ) . '"><b>' . esc_html( wp_trim_words( $name, 12, '…' ) ) . '</b></a><br><small>' . esc_html( $path ) . $extra_small . '</small>';
 	}
 
-	private static function source_label( $row ) {
+	public static function source_label( $row ) {
 		if ( 'search' === $row['referrer_type'] ) {
 			return ( $row['search_engine'] ? $row['search_engine'] : __( 'Search', 'visitorlens' ) ) . ( $row['search_keyword'] ? ' · “' . $row['search_keyword'] . '”' : '' );
 		}
@@ -392,7 +430,7 @@ class VL_Admin {
 		return $row['referrer_domain'] ? $row['referrer_domain'] : self::type_label( 'direct' );
 	}
 
-	private static function sessions_table( $rows ) {
+	public static function sessions_table( $rows ) {
 		$out = array();
 		foreach ( $rows as $s ) {
 			$loc = trim( $s['city'] . ( $s['city'] && $s['country'] ? ', ' : '' ) . $s['country'] );
@@ -559,7 +597,7 @@ class VL_Admin {
 		self::foot();
 	}
 
-	private static function page_detail( $path ) {
+	public static function page_detail( $path ) {
 		self::head( __( 'Page analytics', 'visitorlens' ), array( 'vl_path' ) );
 		$r = self::$r;
 		$f = self::$f;
@@ -643,7 +681,7 @@ class VL_Admin {
 		self::foot();
 	}
 
-	private static function fix_direct( $rows ) {
+	public static function fix_direct( $rows ) {
 		return $rows; // Direct visits have an empty domain and are excluded by the query; shown on the sources page.
 	}
 
@@ -743,7 +781,7 @@ class VL_Admin {
 		self::foot();
 	}
 
-	private static function session_detail( $id ) {
+	public static function session_detail( $id ) {
 		self::head( __( 'Visitor details', 'visitorlens' ), array( 'vl_session' ), false );
 		self::ctx();
 		$s = VL_Stats::session( $id );
@@ -878,20 +916,20 @@ class VL_Admin {
 
 	/* ---------------- Settings ---------------- */
 
-	private static function f_check( $key, $label, $desc = '' ) {
+	public static function f_check( $key, $label, $desc = '' ) {
 		$v = VL_Settings::get( $key );
 		echo '<tr><th>' . esc_html( $label ) . '</th><td><label><input type="checkbox" name="' . esc_attr( VL_Settings::OPTION . '[' . $key . ']' ) . '" value="1"' . checked( ! empty( $v ), true, false ) . '> ' . esc_html( $desc ) . '</label></td></tr>';
 	}
 
-	private static function f_text( $key, $label, $desc = '', $type = 'text', $cls = 'regular-text' ) {
+	public static function f_text( $key, $label, $desc = '', $type = 'text', $cls = 'regular-text' ) {
 		echo '<tr><th>' . esc_html( $label ) . '</th><td><input type="' . esc_attr( $type ) . '" class="' . esc_attr( $cls ) . '" name="' . esc_attr( VL_Settings::OPTION . '[' . $key . ']' ) . '" value="' . esc_attr( VL_Settings::get( $key ) ) . '">' . ( $desc ? '<p class="description">' . esc_html( $desc ) . '</p>' : '' ) . '</td></tr>';
 	}
 
-	private static function f_area( $key, $label, $desc = '' ) {
+	public static function f_area( $key, $label, $desc = '' ) {
 		echo '<tr><th>' . esc_html( $label ) . '</th><td><textarea rows="4" class="large-text code" name="' . esc_attr( VL_Settings::OPTION . '[' . $key . ']' ) . '">' . esc_textarea( VL_Settings::get( $key ) ) . '</textarea>' . ( $desc ? '<p class="description">' . esc_html( $desc ) . '</p>' : '' ) . '</td></tr>';
 	}
 
-	private static function f_select( $key, $label, $opts, $desc = '' ) {
+	public static function f_select( $key, $label, $opts, $desc = '' ) {
 		$v = VL_Settings::get( $key );
 		echo '<tr><th>' . esc_html( $label ) . '</th><td><select name="' . esc_attr( VL_Settings::OPTION . '[' . $key . ']' ) . '">';
 		foreach ( $opts as $k => $l ) {
@@ -901,18 +939,14 @@ class VL_Admin {
 	}
 
 	public static function page_settings() {
-		self::guard( 'manage_options' );
-		self::ctx();
 		global $wpdb;
-		echo '<div class="wrap vl-wrap vl-settings"><h1>' . esc_html__( 'VisitorLens – Settings', 'visitorlens' ) . '</h1>';
+		self::guard( 'manage_options' );
+		self::head( __( 'Settings', 'visitorlens' ), array(), false );
+		echo '<div class="vl-settings">';
 		if ( self::req( 'settings-updated' ) ) {
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Settings saved.', 'visitorlens' ) . '</p></div>';
 		}
-		$notice = self::req( 'vl_notice' );
-		if ( 'sent' === $notice || 'fail' === $notice || 'purged' === $notice ) {
-			$m = array( 'sent' => __( 'Test report sent.', 'visitorlens' ), 'fail' => __( 'The e-mail could not be sent. Check your site’s mail configuration.', 'visitorlens' ), 'purged' => __( 'All statistics were deleted.', 'visitorlens' ) );
-			printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', 'fail' === $notice ? 'error' : 'success', esc_html( $m[ $notice ] ) );
-		}
+		self::notices();
 
 		echo '<form method="post" action="options.php">';
 		settings_fields( 'vl_settings' );
@@ -959,17 +993,23 @@ class VL_Admin {
 		self::f_check( 'leaflet', __( 'Interactive map (Leaflet)', 'visitorlens' ), __( 'Loads Leaflet + OpenStreetMap tiles in the admin. Disable for a self-contained dot map with no external requests. To self-host, place Leaflet in assets/vendor/leaflet/.', 'visitorlens' ) );
 		echo '</table>';
 
-		echo '<h2>' . esc_html__( 'E-mail report', 'visitorlens' ) . '</h2><table class="form-table">';
-		self::f_check( 'report_enabled', __( 'Send summary report', 'visitorlens' ), '' );
-		self::f_select( 'report_freq', __( 'Frequency', 'visitorlens' ), array( 'daily' => __( 'Daily (yesterday)', 'visitorlens' ), 'weekly' => __( 'Weekly (last 7 days)', 'visitorlens' ), 'monthly' => __( 'Monthly (last 30 days)', 'visitorlens' ) ) );
-		self::f_text( 'report_email', __( 'Recipient(s)', 'visitorlens' ), sprintf( /* translators: admin email */ __( 'Comma separated. Empty = %s', 'visitorlens' ), get_option( 'admin_email' ) ), 'text', 'large-text' );
+		echo '<h2>' . esc_html__( 'Security monitoring', 'visitorlens' ) . '</h2><table class="form-table">';
+		self::f_check( 'sec_enabled', __( 'Enable security monitoring', 'visitorlens' ), __( 'Log crawler requests, 404 errors and detect floods / DDoS-style traffic spikes (server-side, no JavaScript needed)', 'visitorlens' ) );
+		self::f_check( 'sec_log_crawlers', __( 'Log crawler requests', 'visitorlens' ), __( 'Record which pages and posts search engines, AI bots and other crawlers request', 'visitorlens' ) );
+		self::f_check( 'sec_log_404', __( 'Log 404 errors', 'visitorlens' ), __( 'Record every “page not found” response, including exploit probes such as /wp-config.php.bak', 'visitorlens' ) );
+		self::f_check( 'sec_flood', __( 'Detect request floods', 'visitorlens' ), __( 'Count requests per IP per minute and log an incident when the limit below is exceeded', 'visitorlens' ) );
+		self::f_text( 'sec_flood_limit', __( 'Flood limit (requests / minute / IP)', 'visitorlens' ), __( 'One IP exceeding this in a minute is logged as a flood incident.', 'visitorlens' ), 'number', 'small-text' );
+		self::f_text( 'sec_ddos_rpm', __( 'DDoS alert: requests / minute', 'visitorlens' ), __( 'Total site requests per minute (3-minute average) that can indicate a distributed attack.', 'visitorlens' ), 'number', 'small-text' );
+		self::f_text( 'sec_ddos_ips', __( 'DDoS alert: distinct IPs', 'visitorlens' ), __( 'A spike is only reported when at least this many different IPs take part and traffic is 3x the normal level.', 'visitorlens' ), 'number', 'small-text' );
+		self::f_check( 'sec_block', __( 'Temporarily block flooding IPs', 'visitorlens' ), __( 'Answer with HTTP 429 once an IP exceeds the block limit. Verified search-engine crawlers are never blocked. This is a light WordPress-level safeguard, not a replacement for a firewall / CDN.', 'visitorlens' ) );
+		self::f_text( 'sec_block_limit', __( 'Block limit (requests / minute / IP)', 'visitorlens' ), '', 'number', 'small-text' );
+		self::f_text( 'sec_retention', __( 'Keep security logs for (days)', 'visitorlens' ), __( '0 = keep forever. Crawler and 404 logs can grow quickly on busy sites.', 'visitorlens' ), 'number', 'small-text' );
 		echo '</table>';
 		submit_button();
 		echo '</form>';
 
 		// Tools.
 		echo '<h2>' . esc_html__( 'Tools', 'visitorlens' ) . '</h2><p>';
-		echo '<a class="button" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=vl_send_test' ), 'vl_test' ) ) . '">' . esc_html__( 'Send a test report now', 'visitorlens' ) . '</a> ';
 		echo '<a class="button button-link-delete" data-vl-confirm="' . esc_attr__( 'Delete ALL statistics permanently? This cannot be undone.', 'visitorlens' ) . '" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=vl_purge' ), 'vl_purge' ) ) . '">' . esc_html__( 'Delete all statistics', 'visitorlens' ) . '</a></p>';
 
 		$counts = array();
@@ -987,13 +1027,14 @@ class VL_Admin {
 		}
 		echo self::table( array( 'IP', __( 'Tag', 'visitorlens' ), __( 'Note', 'visitorlens' ), '' ), $rows ); // phpcs:ignore
 		echo '</div>';
+		self::foot();
 	}
 
 	/* ------------------------------------------------------------------ */
 	/* admin-post handlers                                                 */
 	/* ------------------------------------------------------------------ */
 
-	private static function back( $page, $args = array() ) {
+	public static function back( $page, $args = array() ) {
 		wp_safe_redirect( add_query_arg( array_merge( array( 'page' => $page ), $args ), admin_url( 'admin.php' ) ) );
 		exit;
 	}
@@ -1076,13 +1117,6 @@ class VL_Admin {
 		global $wpdb;
 		$wpdb->delete( VL_DB::t( 'ip_tags' ), array( 'id' => isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0 ) );
 		self::back( 'vl-settings' );
-	}
-
-	public static function handle_send_test() {
-		self::guard( 'manage_options' );
-		check_admin_referer( 'vl_test' );
-		$ok = VL_Reports::send();
-		self::back( 'vl-settings', array( 'vl_notice' => $ok ? 'sent' : 'fail' ) );
 	}
 
 	public static function handle_purge() {

@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class VL_DB {
 
-	const DB_VERSION = '1.0.0';
+	const DB_VERSION = '1.1.0';
 
 	public static function t( $name ) {
 		global $wpdb;
@@ -17,17 +17,25 @@ class VL_DB {
 		if ( ! wp_next_scheduled( 'vl_daily_maintenance' ) ) {
 			wp_schedule_event( time() + 600, 'daily', 'vl_daily_maintenance' );
 		}
-		VL_Reports::reschedule();
+		VL_Security::schedule();
 	}
 
 	public static function deactivate() {
 		wp_clear_scheduled_hook( 'vl_daily_maintenance' );
 		wp_clear_scheduled_hook( 'vl_send_report' );
+		wp_clear_scheduled_hook( 'vl_security_scan' );
 	}
 
 	public static function maybe_upgrade() {
 		if ( get_option( 'vl_db_version' ) !== self::DB_VERSION ) {
 			self::create_tables();
+			// 1.1.0: the e-mail report feature was removed.
+			wp_clear_scheduled_hook( 'vl_send_report' );
+			$opt = get_option( 'vl_settings' );
+			if ( is_array( $opt ) ) {
+				unset( $opt['report_enabled'], $opt['report_freq'], $opt['report_email'] );
+				update_option( 'vl_settings', $opt );
+			}
 		}
 		if ( ! wp_next_scheduled( 'vl_daily_maintenance' ) ) {
 			wp_schedule_event( time() + 600, 'daily', 'vl_daily_maintenance' );
@@ -159,6 +167,63 @@ class VL_DB {
   PRIMARY KEY  (ip)
 ) {$c};" );
 
+		$requests = self::t( 'requests' );
+		$bot_ips  = self::t( 'bot_ips' );
+		$rate     = self::t( 'rate' );
+
+		// Security log: crawler requests, 404s, flood and DDoS incidents.
+		dbDelta( "CREATE TABLE {$requests} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  ts datetime NOT NULL,
+  kind varchar(10) NOT NULL DEFAULT 'crawl',
+  ip varchar(45) NOT NULL DEFAULT '',
+  bot_name varchar(60) NOT NULL DEFAULT '',
+  bot_class varchar(12) NOT NULL DEFAULT '',
+  ua varchar(255) NOT NULL DEFAULT '',
+  path varchar(190) NOT NULL DEFAULT '',
+  url varchar(500) NOT NULL DEFAULT '',
+  post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  post_type varchar(40) NOT NULL DEFAULT '',
+  status smallint(5) unsigned NOT NULL DEFAULT 200,
+  referrer varchar(300) NOT NULL DEFAULT '',
+  flag varchar(12) NOT NULL DEFAULT '',
+  hits int(10) unsigned NOT NULL DEFAULT 1,
+  note varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY  (id),
+  KEY ts (ts),
+  KEY kind_ts (kind,ts),
+  KEY ip (ip),
+  KEY bot_name (bot_name),
+  KEY path (path),
+  KEY status_ts (status,ts)
+) {$c};" );
+
+		// One row per crawler IP, verified with reverse + forward DNS.
+		dbDelta( "CREATE TABLE {$bot_ips} (
+  ip varchar(45) NOT NULL,
+  bot_name varchar(60) NOT NULL DEFAULT '',
+  bot_class varchar(12) NOT NULL DEFAULT '',
+  verified tinyint(1) NOT NULL DEFAULT 0,
+  hostname varchar(255) NOT NULL DEFAULT '',
+  first_seen datetime NOT NULL,
+  last_seen datetime NOT NULL,
+  hits int(10) unsigned NOT NULL DEFAULT 0,
+  checked datetime DEFAULT NULL,
+  PRIMARY KEY  (ip),
+  KEY verified (verified),
+  KEY bot_name (bot_name),
+  KEY last_seen (last_seen)
+) {$c};" );
+
+		// Requests per IP per minute (flood detection).
+		dbDelta( "CREATE TABLE {$rate} (
+  ip varchar(45) NOT NULL,
+  bucket int(10) unsigned NOT NULL,
+  hits int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (ip,bucket),
+  KEY bucket (bucket)
+) {$c};" );
+
 		update_option( 'vl_db_version', self::DB_VERSION );
 	}
 
@@ -172,15 +237,23 @@ class VL_DB {
 			$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'events' ) . ' WHERE ts < %s', $cut ) );
 			$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'sessions' ) . ' WHERE started < %s', $cut ) );
 		}
+		$sec_days = (int) VL_Settings::get( 'sec_retention', 90 );
+		if ( $sec_days > 0 ) {
+			$cut = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - $sec_days * DAY_IN_SECONDS );
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'requests' ) . ' WHERE ts < %s', $cut ) );
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'bot_ips' ) . ' WHERE last_seen < %s', $cut ) );
+		}
+		do_action( 'vl_maintenance' );
 		$old = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 90 * DAY_IN_SECONDS );
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'geo' ) . ' WHERE fetched < %s', $old ) );
 	}
 
 	public static function truncate_all() {
 		global $wpdb;
-		foreach ( array( 'sessions', 'hits', 'events', 'geo' ) as $t ) {
+		foreach ( array( 'sessions', 'hits', 'events', 'geo', 'requests', 'bot_ips', 'rate' ) as $t ) {
 			$wpdb->query( 'TRUNCATE TABLE ' . self::t( $t ) );
 		}
+		do_action( 'vl_truncate_all' );
 	}
 }
 

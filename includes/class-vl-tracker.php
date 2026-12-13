@@ -43,10 +43,11 @@ class VL_Tracker {
 			'dl'     => (bool) VL_Settings::get( 'track_downloads' ),
 			'ex'     => array_values( array_filter( explode( ',', VL_Settings::get( 'download_exts' ) ) ) ),
 		);
+		$cfg = apply_filters( 'vl_tracker_config', $cfg );
 		wp_add_inline_script( 'vl-tracker', 'window.VL_CONFIG=' . wp_json_encode( $cfg ) . ';', 'before' );
 	}
 
-	private static function role_excluded( $user_id ) {
+	public static function role_excluded( $user_id ) {
 		$excluded = (array) VL_Settings::get( 'exclude_roles', array() );
 		if ( ! $excluded ) {
 			return false;
@@ -505,7 +506,7 @@ class VL_Tracker {
 		return inet_ntop( substr( $bin, 0, 6 ) . str_repeat( "\0", 10 ) );
 	}
 
-	private static function rate_ok( $ip ) {
+	public static function rate_ok( $ip ) {
 		$key = 'vl_rl_' . substr( md5( $ip ), 0, 16 );
 		$n   = (int) get_transient( $key );
 		if ( $n >= 120 ) {
